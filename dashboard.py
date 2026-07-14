@@ -406,9 +406,15 @@ def home():
     offline_count = 0
     unstable_count = 0
     error_count = 0
+    disabled_count = 0
 
     for cam in CONFIG:
         name = cam["name"]
+
+        if not cam.get("enabled", True):
+            disabled_count += 1
+            continue
+
         status = latest_status_map.get(name, {}).get("status", "OFFLINE")
 
         if status == "ONLINE":
@@ -480,7 +486,7 @@ def home():
                     </div>""" if enabled else ""
 
             cctv_sections += f"""
-            <div class="{card_class}"{click_attr}>
+            <div class="{card_class}" data-status="{display_status}"{click_attr}>
                 <div class="thumb-wrap">
                     {img_html}
                     {play_overlay_html}
@@ -624,14 +630,23 @@ def home():
                 border-radius: 14px;
                 box-shadow: 0 2px 10px rgba(0,0,0,0.06);
                 border-left: 5px solid #cbd5e1;
-                transition: transform 0.15s ease;
+                transition: transform 0.15s ease, box-shadow 0.15s ease;
+                cursor: pointer;
+                user-select: none;
             }}
-            .summary-card:hover {{ transform: translateY(-2px); }}
+            .summary-card:hover {{
+                transform: translateY(-2px);
+                box-shadow: 0 6px 16px rgba(0,0,0,0.12);
+            }}
+            .summary-card.active-filter {{
+                box-shadow: 0 0 0 2px var(--primary), 0 6px 16px rgba(0,0,0,0.12);
+            }}
             .summary-card.total {{ border-left-color: var(--primary); }}
             .summary-card.online {{ border-left-color: var(--green); }}
             .summary-card.unstable {{ border-left-color: var(--amber); }}
             .summary-card.offline {{ border-left-color: var(--red); }}
             .summary-card.error {{ border-left-color: var(--purple); }}
+            .summary-card.disabled {{ border-left-color: #64748b; }}
             .summary-card h3 {{
                 margin: 0 0 8px 0;
                 font-size: 13px;
@@ -644,6 +659,11 @@ def home():
                 margin: 0;
                 font-size: 30px;
                 font-weight: 700;
+            }}
+            .filter-hint {{
+                margin: -20px 0 28px 0;
+                font-size: 12.5px;
+                color: var(--text-muted);
             }}
 
             .section-title {{
@@ -1006,28 +1026,33 @@ def home():
 
         <div class="container">
             {alert_html}
-            <div class="summary">
-                <div class="summary-card total">
+            <div class="summary" id="summaryCards">
+                <div class="summary-card total active-filter" data-filter="ALL" onclick="filterByStatus('ALL', this)">
                     <h3>Total Kamera</h3>
                     <p>{total_cam}</p>
                 </div>
-                <div class="summary-card online">
+                <div class="summary-card online" data-filter="ONLINE" onclick="filterByStatus('ONLINE', this)">
                     <h3>Online</h3>
                     <p style="color:var(--green);">{online_count}</p>
                 </div>
-                <div class="summary-card unstable">
+                <div class="summary-card unstable" data-filter="UNSTABLE" onclick="filterByStatus('UNSTABLE', this)">
                     <h3>Unstable</h3>
                     <p style="color:var(--amber);">{unstable_count}</p>
                 </div>
-                <div class="summary-card offline">
+                <div class="summary-card offline" data-filter="OFFLINE" onclick="filterByStatus('OFFLINE', this)">
                     <h3>Offline</h3>
                     <p style="color:var(--red);">{offline_count}</p>
                 </div>
-                <div class="summary-card error">
+                <div class="summary-card error" data-filter="ERROR" onclick="filterByStatus('ERROR', this)">
                     <h3>Error</h3>
                     <p style="color:var(--purple);">{error_count}</p>
                 </div>
+                <div class="summary-card disabled" data-filter="NONAKTIF" onclick="filterByStatus('NONAKTIF', this)">
+                    <h3>Nonaktif</h3>
+                    <p style="color:#64748b;">{disabled_count}</p>
+                </div>
             </div>
+            <p class="filter-hint" id="filterHint">Menampilkan semua kamera. Klik salah satu kartu di atas untuk memfilter.</p>
 
             <h2 class="section-title">CCTV per Wilayah</h2>
             {cctv_sections}
@@ -1057,6 +1082,39 @@ def home():
         </div>
 
         <script>
+            const FILTER_LABELS = {{
+                ALL: 'semua kamera',
+                ONLINE: 'kamera berstatus ONLINE',
+                UNSTABLE: 'kamera berstatus UNSTABLE',
+                OFFLINE: 'kamera berstatus OFFLINE',
+                ERROR: 'kamera berstatus ERROR',
+                NONAKTIF: 'kamera yang NONAKTIF'
+            }};
+
+            function filterByStatus(status, clickedEl) {{
+                // highlight kartu summary yang lagi aktif
+                document.querySelectorAll('.summary-card').forEach(c => c.classList.remove('active-filter'));
+                clickedEl.classList.add('active-filter');
+
+                // tampilkan/sembunyikan kartu kamera sesuai status
+                let visibleCount = 0;
+                document.querySelectorAll('.camera-card').forEach(card => {{
+                    const match = (status === 'ALL' || card.dataset.status === status);
+                    card.style.display = match ? '' : 'none';
+                    if (match) visibleCount++;
+                }});
+
+                // sembunyikan blok wilayah yang jadi kosong setelah difilter
+                document.querySelectorAll('.region-block').forEach(block => {{
+                    const anyVisible = Array.from(block.querySelectorAll('.camera-card'))
+                        .some(c => c.style.display !== 'none');
+                    block.style.display = anyVisible ? '' : 'none';
+                }});
+
+                document.getElementById('filterHint').innerText =
+                    `Menampilkan ${{visibleCount}} ${{FILTER_LABELS[status] || 'kamera'}}. Klik "Total Kamera" untuk melihat semua lagi.`;
+            }}
+
             function openStream(name, region) {{
                 document.getElementById('modalTitle').innerText = name;
                 document.getElementById('modalRegion').innerText = region;
